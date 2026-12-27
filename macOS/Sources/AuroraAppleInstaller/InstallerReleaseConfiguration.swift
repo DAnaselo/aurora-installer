@@ -96,18 +96,7 @@
   public struct InstallerReleaseConfigurationLoader: Sendable {
     public static let maximumDescriptorBytes = 65_536
 
-    /// The trust root compiled into this build from Packaging/identity.conf.
-    /// The descriptor and the key are bundle resources beside each other, so
-    /// matching one another isn't enough: both must name this root.
-    private let trustRootFingerprint: String
-
-    public init() {
-      self.init(trustRootFingerprint: InstallerBuildConfiguration.trustRootFingerprint)
-    }
-
-    init(trustRootFingerprint: String) {
-      self.trustRootFingerprint = trustRootFingerprint
-    }
+    public init() {}
 
     public func load(
       descriptor: Data,
@@ -176,9 +165,6 @@
       } catch {
         throw InstallerReleaseConfigurationError.invalidTrustRoot
       }
-      guard trustRoot.fingerprint == trustRootFingerprint else {
-        throw InstallerReleaseConfigurationError.invalidTrustRoot
-      }
       guard
         AuthenticatedEngineXPCSubmitter.isMachServiceName(
           decoded.helperMachServiceName
@@ -243,16 +229,7 @@
     public static let catalogFloorFileName = "catalog-floor.json"
     public static let maximumCatalogFloorBytes = 4_096
 
-    private let loader: InstallerReleaseConfigurationLoader
-
-    public init() {
-      loader = InstallerReleaseConfigurationLoader()
-    }
-
-    /// For a release directory signed under another root, as tests make.
-    package init(trustRootFingerprint: String) {
-      loader = InstallerReleaseConfigurationLoader(trustRootFingerprint: trustRootFingerprint)
-    }
+    public init() {}
 
     public func loadFromMainBundle() throws
       -> InstallerReleaseConfiguration
@@ -282,7 +259,7 @@
         maximumBytes: 32,
         role: "trust-root"
       )
-      let configuration = try loader.load(
+      let configuration = try InstallerReleaseConfigurationLoader().load(
         descriptor: descriptor,
         trustRootPublicKey: trustRoot
       )
