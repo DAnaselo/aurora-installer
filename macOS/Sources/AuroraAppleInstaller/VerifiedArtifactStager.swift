@@ -281,6 +281,14 @@ public struct VerifiedArtifactStager: Sendable {
     localPayloadDirectory = InstallerLocalPayloadPolicy.directory()
   }
 
+  init(downloaderForSlot: @escaping @Sendable (Int) -> any ArtifactDownloading) {
+    self.downloaderForSlot = downloaderForSlot
+    promoter = AtomicArtifactFilePromoter()
+    bundledArtifactDirectory = nil
+    requiresBundledArtifacts = false
+    localPayloadDirectory = nil
+  }
+
   init(
     downloader: any ArtifactDownloading,
     promoter: AtomicArtifactFilePromoter = AtomicArtifactFilePromoter(),
@@ -1329,6 +1337,7 @@ final class ProgressReportingArtifactDownloader: NSObject, ArtifactDownloading,
   private let configuration: URLSessionConfiguration?
 
   init(slot: Int = 0, configuration: URLSessionConfiguration? = nil) {
+    precondition(Self.sessions.indices.contains(slot), "Invalid payload download slot")
     self.slot = slot
     self.configuration = configuration
     super.init()
