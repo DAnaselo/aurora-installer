@@ -614,6 +614,17 @@ final class VerifiedArtifactStagerTests: XCTestCase {
     XCTAssertEqual(requests.filter { $0 == part.sourceURL }.count, 1)
   }
 
+  func testPartSlotsHaveDistinctReusableSessions() {
+    let slots = 0..<VerifiedArtifactStager.partsInFlight
+    let sessions = slots.map { ProgressReportingArtifactDownloader(slot: $0).sharedSession }
+    XCTAssertEqual(Set(sessions.map(ObjectIdentifier.init)).count, slots.count)
+    for slot in slots {
+      XCTAssertIdentical(
+        ProgressReportingArtifactDownloader(slot: slot).sharedSession, sessions[slot])
+    }
+    XCTAssertIdentical(ProgressReportingArtifactDownloader().sharedSession, sessions[0])
+  }
+
   func testPartsDownloadSeveralAtATime() async throws {
     let data = Data((0..<5000).map { UInt8(truncatingIfNeeded: $0 &* 13) })
     let fixture = try partsFixture(data: data, count: 7)

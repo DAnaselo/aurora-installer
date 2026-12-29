@@ -266,14 +266,14 @@ public struct VerifiedArtifactStager: Sendable {
 
   fileprivate static let chunkBytes = 4 << 20
 
-  private let downloader: any ArtifactDownloading
+  private let downloaderForSlot: @Sendable (Int) -> any ArtifactDownloading
   private let promoter: AtomicArtifactFilePromoter
   private let bundledArtifactDirectory: URL?
   private let requiresBundledArtifacts: Bool
   private let localPayloadDirectory: URL?
 
   public init() {
-    downloader = ProgressReportingArtifactDownloader()
+    downloaderForSlot = { ProgressReportingArtifactDownloader(slot: $0) }
     promoter = AtomicArtifactFilePromoter()
     bundledArtifactDirectory = Bundle.main.resourceURL?.appendingPathComponent("Artifacts")
     requiresBundledArtifacts =
@@ -288,7 +288,7 @@ public struct VerifiedArtifactStager: Sendable {
     requiresBundledArtifacts: Bool = false,
     localPayloadDirectory: URL? = nil
   ) {
-    self.downloader = downloader
+    downloaderForSlot = { _ in downloader }
     self.promoter = promoter
     self.bundledArtifactDirectory = bundledArtifactDirectory
     self.requiresBundledArtifacts = requiresBundledArtifacts
@@ -490,9 +490,12 @@ public struct VerifiedArtifactStager: Sendable {
     // A failed part stops new parts from starting, but the ones in flight
     // finish, so a retry keeps every part that was verified.
     var failure: (any Error)?
-    await withThrowingTaskGroup(of: (Int, URL).self) { group in
+    // Refill the slot that finished. Parts may finish out of order, and
+    // a verified part already on disk never needs a slot.
+    typealias FinishedPart = (index: Int, fileURL: URL, slot: Int)
+    await withThrowingTaskGroup(of: FinishedPart.self) { group in
       var next = 0
-      func start() {
+      func start(slot: Int) {
         let index = missing[next]
         let part = parts[index]
         next += 1
@@ -511,6 +514,7 @@ public struct VerifiedArtifactStager: Sendable {
           func stagePart() async throws -> URL {
             try Task.checkCancellation()
             return try await self.stageSingle(
+              slot: slot,
               url: part.sourceURL,
               fileName: part.fileName,
               expectedDigest: part.expectedDigest,
@@ -521,21 +525,21 @@ public struct VerifiedArtifactStager: Sendable {
           }
 
           do {
-            return (index, try await stagePart())
+            return (index, try await stagePart(), slot)
           } catch ArtifactStageError.sizeMismatch(let expected, let actual)
             where expected == part.expectedSizeBytes && actual < expected
           {
             // A transfer can finish early without a network error. Give just
             // this part one more attempt in the same download slot.
-            return (index, try await stagePart())
+            return (index, try await stagePart(), slot)
           }
         }
       }
-      while next < min(Self.partsInFlight, missing.count) { start() }
+      for slot in 0..<min(Self.partsInFlight, missing.count) { start(slot: slot) }
       enqueueVerifiedPrefix()
       while let result = await group.nextResult() {
         switch result {
-        case .success(let (index, fileURL)):
+        case .success(let (index, fileURL, slot)):
           stagedParts[index] = fileURL
           received.update(index, parts[index].expectedSizeBytes) { completed in
             progress?(
@@ -543,7 +547,7 @@ public struct VerifiedArtifactStager: Sendable {
                 artifact, phase: .downloading, partIndex: index, bytesCompleted: completed))
           }
           if failure == nil {
-            if next < missing.count { start() }
+            if next < missing.count { start(slot: slot) }
             enqueueVerifiedPrefix()
           }
         case .failure(let error):
@@ -618,6 +622,7 @@ public struct VerifiedArtifactStager: Sendable {
   }
 
   private func stageSingle(
+    slot: Int = 0,
     url: URL,
     fileName: String,
     expectedDigest: String,
@@ -650,7 +655,7 @@ public struct VerifiedArtifactStager: Sendable {
     let downloaded = try await InstallerPerformance.measuring(
       "artifact_transfer", bytes: expectedSizeBytes
     ) {
-      try await downloader.downloadVerifiedStream(
+      try await downloaderForSlot(slot).downloadVerifiedStream(
         from: url,
         expectedSizeBytes: expectedSizeBytes,
         resumeData: stagingDirectory.appendingPathComponent(
@@ -1309,17 +1314,22 @@ final class ProgressReportingArtifactDownloader: NSObject, ArtifactDownloading,
   private static let writeBufferBytes = 1 << 20
   private static let partialMarkerAttribute = "org.aurorasilicon.installer.partial-v1"
   private static let sharedRouter = SharedDownloadRouter()
-  private static let sharedSession: URLSession = {
+  // HTTP/2 can multiplex every part on one connection in a shared session.
+  // Keep each slot's session warm for the next part assigned to it.
+  private static let sessions = (0..<VerifiedArtifactStager.partsInFlight).map { _ in
     let config = URLSessionConfiguration.ephemeral
     config.httpCookieStorage = nil
     config.urlCache = nil
     config.httpMaximumConnectionsPerHost = 8
     config.timeoutIntervalForResource = 3600
     return URLSession(configuration: config, delegate: sharedRouter, delegateQueue: nil)
-  }()
+  }
+  private let slot: Int
+  var sharedSession: URLSession { Self.sessions[slot] }
   private let configuration: URLSessionConfiguration?
 
-  init(configuration: URLSessionConfiguration? = nil) {
+  init(slot: Int = 0, configuration: URLSessionConfiguration? = nil) {
+    self.slot = slot
     self.configuration = configuration
     super.init()
   }
@@ -1630,7 +1640,7 @@ final class ProgressReportingArtifactDownloader: NSObject, ArtifactDownloading,
       session = custom
     } else {
       ephemeralSession = nil
-      session = Self.sharedSession
+      session = sharedSession
     }
     defer { ephemeralSession?.finishTasksAndInvalidate() }
 
