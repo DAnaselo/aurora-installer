@@ -106,12 +106,21 @@
       let updatingBootLoader: Bool
     }
 
+    /// Keeps `isOnBattery` current until the calling task is cancelled.
+    public func followPowerSource() async {
+      for await source in environment.powerSources() {
+        isOnBattery = source == .battery
+      }
+    }
+
     public func setSizeEditing(_ editing: Bool) {
       guard !isExecuting, case .planReview = phase else { return }
       if editing && isBusy { cancelPlanPreparation() }
       isEditingSize = editing
     }
     public private(set) var allocationNotice: String?
+    /// This Mac runs on its battery, so the review asks for the charger.
+    public private(set) var isOnBattery = false
     public private(set) var shutdownMessage: String?
     public private(set) var restartMessage: String?
     public private(set) var encryptLinuxDisk = true
