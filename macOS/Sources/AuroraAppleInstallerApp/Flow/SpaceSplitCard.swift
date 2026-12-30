@@ -11,6 +11,7 @@ import SwiftUI
 struct SpaceSplitCard: View {
   let plan: PlanDisplay
   let targetName: String
+  var planRevision = 0
   var pendingAllocationBytes: UInt64? = nil
   let onSizeChosen: (UInt64) -> Void
   var onEditingChange: (Bool) -> Void = { _ in }
@@ -86,6 +87,8 @@ struct SpaceSplitCard: View {
         onApply: applySizeEdit, onCancel: cancelSizeEdit)
     }
     .onChange(of: plan.auroraBytes) { _, _ in draggedBytes = nil }
+    // A fresh check can clamp the request back to the previous allocation.
+    .onChange(of: planRevision) { _, _ in draggedBytes = nil }
     .onAppear {
       #if DEBUG
         if opensSizePromptForPreview { beginSizeEdit() }
@@ -276,7 +279,7 @@ struct SpaceSplitCard: View {
     if chosen == plan.auroraBytes && pendingAllocationBytes == nil {
       draggedBytes = nil
     } else {
-      // Hold `draggedBytes` until `plan.auroraBytes` updates so the bar never
+      // Hold `draggedBytes` until the checked plan arrives so the bar never
       // snaps back to the previous size while the replan task starts.
       onSizeChosen(chosen)
     }
