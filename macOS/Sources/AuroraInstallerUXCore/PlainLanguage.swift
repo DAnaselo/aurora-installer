@@ -596,11 +596,18 @@
         case .noRelease: channel == .edge ? channelEdgeNotPublished : channelNoMacRelease
         case .notPublished: channelEdgeNotPublished
         case .modelUnavailable: channelModelUnavailable
+        case .modelPaused: "Paused for this Mac"
         case .checkFailed(.network): channelUnreachable
         case .checkFailed(.verification): channelUnverified
         }
       guard let state else { return name }
       return "\(name) (\(state))"
+    }
+
+    private static func pausedMac(_ identifier: String) -> String {
+      let board = identifier.split(separator: ",").last.map { $0.uppercased() } ?? identifier
+      guard let name = MacModelNames.name(for: identifier) else { return board }
+      return "\(name) · \(board)"
     }
 
     /// The Choose page's line when the channel in use has nothing to install
@@ -614,6 +621,12 @@
       // A missing or failed check leaves a possible alternative. Only a
       // complete report can rule out every channel in the menu.
       if ReleaseChannel.allCases.allSatisfy({ availability[$0]?.isSelectable == false }) {
+        for option in ReleaseChannel.allCases {
+          if case .modelPaused(let identifier) = availability[option] {
+            return
+              "\(pausedMac(identifier)) — Installation of \(system) is paused. Use Release channel → \(channelMenuCheckAgain) later."
+          }
+        }
         return "No release channel offers \(system) for this Mac yet. Check again later."
       }
       switch availability[channel] {
@@ -621,6 +634,12 @@
       case .noRelease, .notPublished:
         return
           "\(badge(for: channel)) has no build of \(system) yet. Choose another channel from the Release channel menu."
+      case .modelPaused(let identifier):
+        let reason = "\(badge(for: channel)) is paused for \(pausedMac(identifier))."
+        if let other = ReleaseChannel.allCases.first(where: { availability[$0] == .available }) {
+          return "\(reason) Choose \(badge(for: other)) from the Release channel menu."
+        }
+        return "\(reason) Use Release channel → \(channelMenuCheckAgain)."
       case .modelUnavailable:
         return
           "\(badge(for: channel)) has no build of \(system) for this Mac yet. Choose another channel from the Release channel menu."

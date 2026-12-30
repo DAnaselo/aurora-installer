@@ -513,6 +513,29 @@
       XCTAssertTrue(notice(.rc)?.contains("Choose another channel") == true)
     }
 
+    func testChooserIdentifiesAPausedMacEvenOnAnEmptyChannelUntilAReleaseIsAvailable() throws {
+      let paused = ReleaseChannelAvailability.modelPaused(deviceIdentifier: "apple,j514m")
+      var report: [ReleaseChannel: ReleaseChannelAvailability] = [
+        .stable: .noRelease, .rc: paused, .testing: paused, .edge: .notPublished,
+      ]
+      func notice(_ channel: ReleaseChannel) -> String? {
+        PlainLanguage.channelHasNoBuild(
+          channel, of: "Arch Linux ARM", desktop: "KDE Plasma", availability: report)
+      }
+      for channel in ReleaseChannel.allCases {
+        let message = try XCTUnwrap(notice(channel))
+        XCTAssertTrue(message.contains("J514M"))
+        XCTAssertTrue(message.contains("M3 Max"))
+        XCTAssertTrue(message.contains(PlainLanguage.channelMenuCheckAgain))
+        XCTAssertFalse(message.contains("Choose another channel"))
+      }
+      report[.testing] = .checkFailed(.network)
+      XCTAssertFalse(try XCTUnwrap(notice(.rc)).contains("all channels"))
+      report[.testing] = .available
+      XCTAssertTrue(try XCTUnwrap(notice(.rc)).contains("Nightly"))
+      XCTAssertNil(notice(.testing))
+    }
+
     func testAllFourPublicChannelsAppearInOrderAndStaySelectable() {
       let visible = DeveloperMode.menuChannels(isOn: false, inUse: .testing)
       XCTAssertEqual(visible, [.stable, .rc, .testing, .edge])
