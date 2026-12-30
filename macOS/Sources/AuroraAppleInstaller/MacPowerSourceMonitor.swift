@@ -21,11 +21,14 @@
         // One serial queue, so an older reading never follows a newer one.
         let queue = DispatchQueue(label: "org.aurorasilicon.installer.power-source")
         var token = NOTIFY_TOKEN_INVALID
-        notify_register_dispatch(kIOPSNotifyPowerSource, &token, queue) { _ in
+        let status = notify_register_dispatch(kIOPSNotifyPowerSource, &token, queue) { _ in
           continuation.yield(current())
         }
-        let registration = token
-        continuation.onTermination = { _ in notify_cancel(registration) }
+        // Without a registration the reader still gets the current source.
+        if status == NOTIFY_STATUS_OK {
+          let registration = token
+          continuation.onTermination = { _ in notify_cancel(registration) }
+        }
         queue.async { continuation.yield(current()) }
       }
     }

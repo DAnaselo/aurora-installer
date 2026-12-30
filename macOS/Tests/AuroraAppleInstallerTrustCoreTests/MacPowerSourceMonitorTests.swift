@@ -23,7 +23,8 @@
         return sources
       }
       let sources = await reader.value
-      XCTAssertEqual(sources, [MacPowerSourceMonitor.current()])
+      // A change during the test may add one more reading before it ends.
+      XCTAssertEqual(sources.first, .some(MacPowerSourceMonitor.current()))
     }
   }
 #endif
