@@ -240,7 +240,7 @@ struct RecoveryHandoffView: View {
       Divider()
       RecoveryStepDiagram(targetName: startupDiskName)
         .padding(.horizontal, Space.m)
-        .padding(.vertical, Space.s)
+        .padding(.vertical, Space.xs)
     }
     // Capped inside the ratio, so a smaller picture leaves its room to
     // the steps instead of sitting in a wide empty frame.
@@ -260,7 +260,7 @@ struct RecoveryHandoffView: View {
   }
 
   private var instructions: some View {
-    VStack(alignment: .leading, spacing: Space.s) {
+    VStack(alignment: .leading, spacing: 6) {
       Text(Copy.title)
         .font(Font.largeTitle.weight(.bold))
         .fixedSize(horizontal: false, vertical: true)
@@ -295,17 +295,17 @@ struct RecoveryHandoffView: View {
         .accessibilityLabel("Step \(index + 1): \(step)")
       }
       HStack(alignment: .center, spacing: Space.m) {
-        VStack(alignment: .leading, spacing: Space.xs) {
+        VStack(alignment: .leading, spacing: Space.xxs) {
           Text(Copy.reinstallNote)
-            .font(InstallerTheme.caption)
+            .font(.footnote)
             .foregroundStyle(flavour.palette.secondaryText.color)
             .fixedSize(horizontal: false, vertical: true)
           Link(Copy.qrPrompt, destination: Copy.guideURL)
-            .font(InstallerTheme.caption)
+            .font(.caption)
             .accessibilityIdentifier("handoff-guide-link")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        RecoveryGuideQRCodeView(url: Copy.guideURL)
+        RecoveryGuideQRCodeView(url: Copy.guideURL, size: 56)
           .reportingFrame("handoff-qr", to: onLayoutFrame)
       }
     }
