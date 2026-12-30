@@ -260,21 +260,21 @@ struct RecoveryHandoffView: View {
   }
 
   private var instructions: some View {
-    VStack(alignment: .leading, spacing: 6) {
+    VStack(alignment: .leading, spacing: 5) {
       Text(Copy.title)
-        .font(Font.largeTitle.weight(.bold))
+        .font(InstallerTheme.title)
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityAddTraits(.isHeader)
       if let warning = handoffWarning {
         CautionCallout(text: warning)
       }
       ForEach(Array(Copy.steps(pick: pickName).enumerated()), id: \.offset) { index, step in
-        HStack(alignment: .top, spacing: Space.m) {
+        HStack(alignment: .top, spacing: Space.s) {
           Text("\(index + 1)")
-            .font(.system(size: 12, weight: .bold, design: .rounded))
+            .font(.system(size: 11, weight: .bold, design: .rounded))
             .monospacedDigit()
             .foregroundStyle(flavour.palette.accent.color)
-            .frame(width: 22, height: 22)
+            .frame(width: 20, height: 20)
             .background(
               Circle().fill(flavour.palette.accent.color.opacity(0.16))
             )
@@ -282,14 +282,14 @@ struct RecoveryHandoffView: View {
           Text(step)
             .font(
               index == Copy.powerButtonStep
-                ? InstallerTheme.body.weight(.semibold) : InstallerTheme.body
+                ? InstallerTheme.detail.weight(.semibold) : InstallerTheme.detail
             )
             .foregroundStyle(
               index == Copy.powerButtonStep
                 ? flavour.palette.text.color : flavour.palette.secondaryText.color
             )
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.top, 2)
+            .padding(.top, 1)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Step \(index + 1): \(step)")
@@ -317,7 +317,7 @@ struct RecoveryHandoffView: View {
   /// Combined aspect ratio of the power-button art and the Startup Options
   /// schematic underneath, keeping the card >= 400 pt wide on 840x680 windows
   /// while leaving room for the steps on 800x580 windows.
-  static let artCardAspectRatio: CGFloat = 1.40
+  static let artCardAspectRatio: CGFloat = 1.44
   /// From the dialog's bottom edge to the window's: above the footer.
   static let dialogBottom = Space.xxl * 3
   /// The room the page keeps between its content and the footer: the dialog
