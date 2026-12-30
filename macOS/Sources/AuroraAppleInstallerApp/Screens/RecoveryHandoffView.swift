@@ -102,6 +102,8 @@ struct RecoveryHandoffView: View {
     static let notReady = "Not ready? Quit now. Next time you open the installer, it picks up here."
     static let reinstallNote =
       "If you see “macOS needs to be reinstalled”, don’t reinstall. Hold the power button until it’s off, then hold it again for Startup Options."
+    static let guideURL = RecoveryGuideQRCode.guideURL
+    static let qrPrompt = "Scan to keep these steps on your phone"
     static func steps(pick name: String) -> [String] {
       [
         "Shut down with the button below.",
@@ -228,25 +230,33 @@ struct RecoveryHandoffView: View {
 
   // MARK: Pieces
 
-  /// The Mac's power button, drawn, with a soft pulse around the key.
+  /// The Mac's power button and a Startup Options / Recovery schematic so
+  /// people see both steps before shutting down.
   private var art: some View {
-    PowerButtonArt(family: guide, glow: flavour.palette.accent.color)
-      // Capped inside the ratio, so a smaller picture leaves its room to
-      // the steps instead of sitting in a wide empty frame.
-      .frame(
-        maxWidth: Self.artWidth, maxHeight: Self.artWidth / PowerButtonArt.notebook.aspectRatio
-      )
-      .aspectRatio(PowerButtonArt.notebook.aspectRatio, contentMode: .fit)
-      .padding(.top, Space.m)
-      .background(flavour.palette.surface.color)
-      .clipShape(RoundedRectangle(cornerRadius: InstallerTheme.cardRadius, style: .continuous))
-      .overlay(
-        RoundedRectangle(cornerRadius: InstallerTheme.cardRadius, style: .continuous)
-          .strokeBorder(
-            contrast == .increased
-              ? flavour.palette.strongBorder.color : flavour.palette.border.color,
-            lineWidth: contrast == .increased ? 1.5 : 1)
-      )
+    VStack(spacing: 0) {
+      PowerButtonArt(family: guide, glow: flavour.palette.accent.color)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.top, Space.s)
+      Divider()
+      RecoveryStepDiagram(targetName: startupDiskName)
+        .padding(.horizontal, Space.m)
+        .padding(.vertical, Space.s)
+    }
+    // Capped inside the ratio, so a smaller picture leaves its room to
+    // the steps instead of sitting in a wide empty frame.
+    .frame(
+      maxWidth: Self.artWidth, maxHeight: Self.artWidth / Self.artCardAspectRatio
+    )
+    .aspectRatio(Self.artCardAspectRatio, contentMode: .fit)
+    .background(flavour.palette.surface.color)
+    .clipShape(RoundedRectangle(cornerRadius: InstallerTheme.cardRadius, style: .continuous))
+    .overlay(
+      RoundedRectangle(cornerRadius: InstallerTheme.cardRadius, style: .continuous)
+        .strokeBorder(
+          contrast == .increased
+            ? flavour.palette.strongBorder.color : flavour.palette.border.color,
+          lineWidth: contrast == .increased ? 1.5 : 1)
+    )
   }
 
   private var instructions: some View {
@@ -284,16 +294,30 @@ struct RecoveryHandoffView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Step \(index + 1): \(step)")
       }
-      Text(Copy.reinstallNote)
-        .font(InstallerTheme.caption)
-        .foregroundStyle(flavour.palette.secondaryText.color)
-        .fixedSize(horizontal: false, vertical: true)
+      HStack(alignment: .center, spacing: Space.m) {
+        VStack(alignment: .leading, spacing: Space.xs) {
+          Text(Copy.reinstallNote)
+            .font(InstallerTheme.caption)
+            .foregroundStyle(flavour.palette.secondaryText.color)
+            .fixedSize(horizontal: false, vertical: true)
+          Link(Copy.qrPrompt, destination: Copy.guideURL)
+            .font(InstallerTheme.caption)
+            .accessibilityIdentifier("handoff-guide-link")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        RecoveryGuideQRCodeView(url: Copy.guideURL)
+          .reportingFrame("handoff-qr", to: onLayoutFrame)
+      }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
   }
 
   /// The art's width on a window with room for it.
   static let artWidth: CGFloat = 470
+  /// Combined aspect ratio of the power-button art and the Startup Options
+  /// schematic underneath, keeping the card >= 400 pt wide on 840x680 windows
+  /// while leaving room for the steps on 800x580 windows.
+  static let artCardAspectRatio: CGFloat = 1.40
   /// From the dialog's bottom edge to the window's: above the footer.
   static let dialogBottom = Space.xxl * 3
   /// The room the page keeps between its content and the footer: the dialog
