@@ -620,7 +620,7 @@ class Archive:
 
     def pread(self, n, off):
         """Decoded image bytes [off, off+n)."""
-        if off < 0 or off + n > self.size:
+        if off < 0 or n < 0 or off + n > self.size:
             raise AeaError("read past the decoded image")
         if n == 0:
             return b""
