@@ -714,5 +714,91 @@ class RemoteFileRanges(unittest.TestCase):
             thread.join(timeout=5)
 
 
+class RemoteZipMemberRead(unittest.TestCase):
+    @staticmethod
+    def deflate(data):
+        compressor = zlib.compressobj(wbits=-15)
+        return compressor.compress(data) + compressor.flush()
+
+    def member(self, raw, method, usize, csize=None):
+        parent = mock.Mock()
+        parent.pread.return_value = raw
+        m = remotezip.Member(types.SimpleNamespace(f=parent), "member", method,
+                             len(raw) if csize is None else csize, usize, 0)
+        m._data_off = 64
+        return m, parent
+
+    def test_declared_size_bounds_deflate_output(self):
+        raw = self.deflate(b"x" * 128)
+        self.assertLessEqual(len(raw), 32)
+        m, parent = self.member(raw, 8, usize=4)
+        decoder = zlib.decompressobj(-15)
+        limits = []
+
+        class CountingDecoder:
+            def decompress(self, data, max_length):
+                limits.append(max_length)
+                return decoder.decompress(data, max_length)
+
+            def __getattr__(self, name):
+                return getattr(decoder, name)
+
+        with mock.patch.object(remotezip.zlib, "decompressobj", return_value=CountingDecoder()):
+            with self.assertRaises(remotezip.RemoteZipError):
+                m.read(limit=32)
+        self.assertEqual(limits, [5])
+        self.assertFalse(decoder.eof)
+        parent.pread.assert_called_once_with(len(raw), 64)
+
+    def test_deflate_requires_exact_size_complete_stream_and_no_trailing_bytes(self):
+        data = b"hello firmware"
+        raw = self.deflate(data)
+        for malformed, usize in [
+            (raw, len(data) + 1),
+            (raw[:-1], len(data)),
+            (raw + b"extra", len(data)),
+            (raw + raw, len(data)),
+            (b"bad-deflate", len(data)),
+        ]:
+            with self.subTest(raw=malformed, usize=usize):
+                m, _ = self.member(malformed, 8, usize)
+                with self.assertRaises(remotezip.RemoteZipError):
+                    m.read(limit=64)
+
+    def test_malformed_manifest_is_reported_as_an_ipsw_error(self):
+        m, _ = self.member(b"bad-deflate", 8, usize=16)
+        archive = types.SimpleNamespace(members={"BuildManifest.plist": m})
+        with self.assertRaisesRegex(ipsw.IpswError, "restore image 26B123: member: invalid deflate (?:size or )?stream") as cm:
+            ipsw.find("j713", [("26B123", "https://example.invalid")], "27.2",
+                      open_zip=lambda _: archive)
+        self.assertNotIsInstance(cm.exception, ipsw.IpswUnavailable)
+
+    def test_inconsistent_stored_size_refuses_before_payload_access(self):
+        m, parent = self.member(b"abc", 0, usize=5)
+        for read in (lambda: m.read(), lambda: m.pread(1, 3), lambda: m.data_off):
+            with self.assertRaises(remotezip.RemoteZipError):
+                read()
+        parent.pread.assert_not_called()
+
+    def test_short_parent_read_is_not_an_answer(self):
+        m, _ = self.member(b"x", 0, usize=2, csize=2)
+        with self.assertRaises(remotezip.RemoteZipError):
+            m.read(limit=2)
+
+    def test_valid_reads_and_existing_limits(self):
+        for data in (b"", b"firmware"):
+            for method, raw in ((0, data), (8, self.deflate(data))):
+                with self.subTest(data=data, method=method):
+                    m, parent = self.member(raw, method, len(data))
+                    limit = max(len(data), len(raw))
+                    self.assertEqual(m.read(limit=limit), data)
+                    parent.pread.assert_called_once_with(len(raw), 64)
+                    if limit:
+                        parent.reset_mock()
+                        with self.assertRaises(remotezip.RemoteZipError):
+                            m.read(limit=limit - 1)
+                        parent.pread.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
