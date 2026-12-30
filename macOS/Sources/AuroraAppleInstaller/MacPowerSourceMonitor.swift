@@ -24,12 +24,15 @@
         let status = notify_register_dispatch(kIOPSNotifyPowerSource, &token, queue) { _ in
           continuation.yield(current())
         }
-        // Without a registration the reader still gets the current source.
         if status == NOTIFY_STATUS_OK {
           let registration = token
           continuation.onTermination = { _ in notify_cancel(registration) }
         }
-        queue.async { continuation.yield(current()) }
+        queue.async {
+          continuation.yield(current())
+          // Without a registration no change will follow.
+          if status != NOTIFY_STATUS_OK { continuation.finish() }
+        }
       }
     }
   }
