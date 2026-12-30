@@ -32,6 +32,9 @@ class FWFile(object):
 class FWPackageBusy(RuntimeError):
     """Another run is writing a package into the same directory."""
 
+class FWPackageConflict(ValueError):
+    """Collectors disagree on the contents or mode of one output name."""
+
 class FWPackage(object):
     # The package is built under temporary names beside the final ones and
     # renamed into place by close(), so a run that fails (or never reaches
@@ -65,6 +68,7 @@ class FWPackage(object):
             raise
         self.closed = False
         self.hashes = {}
+        self.names = {}
         self.manifest = []
 
     def _take_lock(self):
@@ -250,6 +254,13 @@ class FWPackage(object):
         if mode is not None:
             ti.mode = mode
         key = (data.sha, ti.mode)
+        if name in self.names:
+            if self.names[name] != key:
+                raise FWPackageConflict("Conflicting firmware output name")
+            # Repeating the same output must not create a self-hardlink or
+            # a second CPIO/manifest record. Other names still deduplicate.
+            return
+        self.names[name] = key
         fd = None
         if key in self.hashes:
             ti.type = tarfile.LNKTYPE
