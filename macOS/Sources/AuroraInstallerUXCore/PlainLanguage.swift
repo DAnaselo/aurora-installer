@@ -608,10 +608,15 @@
     /// known: a failed check says nothing about the build.
     public static func channelHasNoBuild(
       _ channel: ReleaseChannel, of distribution: String, desktop: String?,
-      availability: ReleaseChannelAvailability?
+      availability: [ReleaseChannel: ReleaseChannelAvailability]
     ) -> String? {
       let system = desktop.map { "\(distribution) with \($0)" } ?? distribution
-      switch availability {
+      // A missing or failed check leaves a possible alternative. Only a
+      // complete report can rule out every channel in the menu.
+      if ReleaseChannel.allCases.allSatisfy({ availability[$0]?.isSelectable == false }) {
+        return "No release channel offers \(system) for this Mac yet. Check again later."
+      }
+      switch availability[channel] {
       case .none, .available, .checkFailed: return nil
       case .noRelease, .notPublished:
         return
