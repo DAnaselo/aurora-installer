@@ -295,20 +295,30 @@
     }
 
     func testErasingLinuxKeepsTheNextSystemsEFIOnAMultibootMac() throws {
-      // J516c before and after freeing its old Linux root. The Windows data
-      // partition starts 16 MiB after its EFI partition. There need not be an
-      // unrelated startup container to protect the Windows boot files.
-      for gap: UInt64 in [0, 8 << 30] {
-        var fixture = try Fixture.base()
+      // The J516c had an alignment gap before Windows data. Windows Setup
+      // can also put a reserved or recovery partition after the EFI partition.
+      let layouts: [(gap: UInt64, intermediate: String?)] = [
+        (0, nil), (8 << 30, nil),
+        (0, "Microsoft Reserved"), (8 << 30, "Microsoft Reserved"),
+        (0, "Windows Recovery"), (8 << 30, "Windows Recovery"),
+      ]
+      for (gap, intermediate) in layouts {
+        let fixture = try Fixture.base()
         let esp = fixture.add(
           "EFI", uuid: Fixture.uuid(801), size: 512 << 20, name: "EFI - AUROR", after: 1 << 30)
         let boot = fixture.add("Linux Filesystem", uuid: Fixture.uuid(802), size: 1 << 30)
         let winEFI = fixture.add(
           "EFI", uuid: Fixture.uuid(803), size: 512 << 20,
           name: gap == 0 ? "WINEFI" : "", after: gap)
-        let windows = fixture.add(
+        if let intermediate {
+          fixture.add(
+            intermediate, uuid: Fixture.uuid(805),
+            size: intermediate == "Microsoft Reserved" ? 16 << 20 : 768 << 20)
+        }
+        fixture.add(
           "Microsoft Basic Data", uuid: Fixture.uuid(804), size: 20 << 30,
-          name: "Windows11", after: 16 << 20)
+          name: "Windows11", after: intermediate == nil ? 16 << 20 : 0)
+        let before = fixture.disk.state.partitions
         let layout = try NativeDiskLayout(fixture.collect())
         let row = layout.regions.first { $0.uuid == winEFI }
         XCTAssertEqual(row?.kind, .other)
@@ -322,9 +332,8 @@
         try AuroraRemovalExecutor(disks: fixture.disk, collect: fixture.collect).execute(plan) {
           _ in
         }
-        let kept = fixture.disk.state.partitions.map(\.uuid)
-        XCTAssertTrue(kept.contains(winEFI))
-        XCTAssertTrue(kept.contains(windows))
+        XCTAssertEqual(
+          fixture.disk.state.partitions, before.filter { $0.uuid != esp && $0.uuid != boot })
       }
     }
 

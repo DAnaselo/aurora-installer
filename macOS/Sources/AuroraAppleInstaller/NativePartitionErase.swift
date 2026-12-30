@@ -9,13 +9,14 @@
   /// It preserves Apple's system container and Recovery partition, the
   /// running macOS, and EFI partitions needed by startup containers that stay.
   enum NativePartitionErase {
-    /// A Microsoft data partition may be a Windows installation. Its EFI
-    /// partition can sit immediately after Linux, even with an alignment gap
-    /// before Windows. Use physical partition order, independent of labels.
+    /// Windows may put a reserved or recovery partition between its EFI and
+    /// data partitions. Use physical partition order, ignoring labels and gaps.
     static func possibleWindowsESPs(in diskOrder: [RemovalPartition]) -> Set<String> {
       Set(
         zip(diskOrder, diskOrder.dropFirst()).compactMap { esp, next in
-          guard esp.type == "EFI", next.type == "Microsoft Basic Data" else { return nil }
+          guard esp.type == "EFI",
+            ["Microsoft Basic Data", "Microsoft Reserved", "Windows Recovery"].contains(next.type)
+          else { return nil }
           return esp.uuid
         })
     }
