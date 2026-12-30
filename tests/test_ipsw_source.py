@@ -277,6 +277,61 @@ def _make_zip_bytes():
     return buf.getvalue()
 
 
+class ReadRangeBounds(unittest.TestCase):
+    INVALID = [(-1, 0), (-1, 8), (1, -1), (0, -1), (-1, -1),
+               (1, 8), (2, 7), (0, 9), (9, 0)]
+
+    def test_remote_file_rejects_invalid_ranges_before_fetch(self):
+        rf = object.__new__(remotezip.RemoteFile)
+        rf.size = 8
+        rf._ensure_blocks = mock.Mock(side_effect=AssertionError("invalid read reached the block reader"))
+        rf._block = mock.Mock(side_effect=AssertionError("invalid read reached the block reader"))
+        for n, off in self.INVALID:
+            with self.subTest(n=n, off=off), self.assertRaises(remotezip.RemoteZipError):
+                rf.pread(n, off)
+        self.assertEqual(rf.pread(0, 8), b"")
+        rf._ensure_blocks.assert_not_called()
+        rf._block.assert_not_called()
+
+        rf._ensure_blocks.side_effect = None
+        rf._block.side_effect = None
+        rf._block.return_value = b"01234567"
+        self.assertEqual(rf.pread(8, 0), b"01234567")
+        self.assertEqual(rf.pread(1, 7), b"7")
+
+    def test_member_rejects_invalid_ranges_before_parent_read(self):
+        parent = mock.Mock()
+        m = remotezip.Member(types.SimpleNamespace(f=parent), "member", 0, 8, 8, 0)
+        # Cache the stored member's local data offset, so any parent read is
+        # exactly the requested payload range (not a header lookup).
+        m._data_off = 64
+        for n, off in self.INVALID:
+            with self.subTest(n=n, off=off), self.assertRaises(remotezip.RemoteZipError):
+                m.pread(n, off)
+        parent.pread.assert_not_called()
+        parent.pread.side_effect = [b"01234567", b"7", b""]
+        self.assertEqual(m.pread(8, 0), b"01234567")
+        self.assertEqual(m.pread(1, 7), b"7")
+        self.assertEqual(m.pread(0, 8), b"")
+        self.assertEqual(parent.pread.call_args_list, [mock.call(8, 64), mock.call(1, 71), mock.call(0, 72)])
+
+    def test_aea_rejects_invalid_ranges_before_decode(self):
+        archive = object.__new__(ipsw.aea_ro.Archive)
+        archive.size = 8
+        archive.cache_max = 1
+        archive.cache = {}
+        archive.segment = mock.Mock(side_effect=AssertionError("invalid read reached the decoder"))
+        for n, off in self.INVALID:
+            with self.subTest(n=n, off=off), self.assertRaises(ipsw.aea_ro.AeaError):
+                archive.pread(n, off)
+        self.assertEqual(archive.pread(0, 8), b"")
+        archive.segment.assert_not_called()
+        archive.segment.side_effect = None
+        archive.segment.return_value = b"01234567"
+        self.assertEqual(archive.pread(8, 0), b"01234567")
+        self.assertEqual(archive.pread(1, 7), b"7")
+
+
 class RemoteFileRanges(unittest.TestCase):
     URL = "https://updates.cdn-apple.com/example.ipsw"
 

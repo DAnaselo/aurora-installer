@@ -470,7 +470,7 @@ class RemoteFile:
                 self._fetch_run(s, e)
 
     def pread(self, n, off):
-        if off < 0 or off + n > self.size:
+        if off < 0 or n < 0 or off + n > self.size:
             raise RemoteZipError("read past the end")
         if n == 0:
             return b""
@@ -512,7 +512,7 @@ class Member:
         """Random access; stored members only."""
         if self.method != 0:
             raise RemoteZipError(f"{self.name}: compressed member, no random access")
-        if off + n > self.usize:
+        if off < 0 or n < 0 or off + n > self.usize:
             raise RemoteZipError("read past the member's end")
         return self.z.f.pread(n, self.data_off + off)
 
