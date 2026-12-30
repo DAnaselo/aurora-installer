@@ -244,7 +244,7 @@
     /// Replaces that note when making room on the disk has been running for
     /// over a minute.
     public static let installResizeSlowReassurance =
-      "Shrinking a heavily used macOS container can take 30 to 60 minutes while macOS relocates data blocks. The installer is still working."
+      "macOS can spend a long time moving data without reporting progress. Keep your Mac connected to power and wait for this step to finish."
     public static let installResizeReassuranceThresholdSeconds: TimeInterval = 60
     /// What the Install screen lists: a few plain steps, the same from the
     /// first moment to the last. The checks before any disk change are the
