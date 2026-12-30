@@ -176,7 +176,7 @@
       return count
     }
 
-    private static func hostAndCountCheckboxes<V: View>(_ content: V) -> Int {
+    private static func hostedWindow<V: View>(_ content: V) -> (NSWindow, NSView) {
       let window = NSWindow(
         contentRect: CGRect(x: 0, y: 0, width: 840, height: 680), styleMask: [.borderless],
         backing: .buffered, defer: false)
@@ -189,6 +189,11 @@
         host.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.015))
       }
+      return (window, host)
+    }
+
+    private static func hostAndCountCheckboxes<V: View>(_ content: V) -> Int {
+      let (window, host) = hostedWindow(content)
       defer {
         window.contentView = nil
         window.close()
@@ -240,6 +245,55 @@
     // The simulation environment and OnePageInstallerView(renderingSession:)
     // exist only in debug builds; the release test run compiles without them.
     #if DEBUG
+      private static func element(in root: AnyObject, named name: String) -> AnyObject? {
+        if root.accessibilityLabel?() == name { return root }
+        for child in root.accessibilityChildren?() ?? [] {
+          if let match = element(in: child as AnyObject, named: name) { return match }
+        }
+        return nil
+      }
+
+      func testSpaceBarShowsCheckedSizeWhenMaxClampsBackToOriginalSize() async throws {
+        let session = InstallerSession(
+          environment: InstallerSimulationEnvironment(scenario: .allocationClamped, delay: .zero))
+        await session.inspect()
+        if case .welcome = session.phase { await session.continueToPlan() }
+        if case .planPrepared = session.phase { session.continueToPlanReview() }
+        guard case .planReview(let initial, _) = session.phase else {
+          return XCTFail("Expected the Space page")
+        }
+        let revision = session.planRevision
+        let selection = AuroraInstallationSelection(.fedora)
+        let view = OnePageInstallerView(renderingSession: session, selection: selection)
+          .frame(width: 840, height: 680)
+        let (window, host) = Self.hostedWindow(view)
+        defer {
+          window.contentView = nil
+          window.close()
+        }
+        let maxButton = try XCTUnwrap(Self.element(in: host, named: "Max"))
+        XCTAssertEqual(maxButton.accessibilityPerformPress?(), true)
+        let name = selection.distribution.descriptor?.shortTitle ?? selection.distribution.title
+        let macOS = PlainLanguage.bytes(initial.macOSBytes(for: initial.auroraBytes))
+        let expected = "macOS \(macOS), \(name) \(PlainLanguage.bytes(initial.auroraBytes))"
+        // Wait for both the new plan and the SwiftUI update that consumes it.
+        var displayed: String?
+        for _ in 0..<100 {
+          try await Task.sleep(for: .milliseconds(10))
+          guard session.planRevision != revision else { continue }
+          host.layoutSubtreeIfNeeded()
+          displayed = Self.element(in: host, named: "Space for \(name)")?
+            .accessibilityValueDescription?()
+          if displayed == expected { break }
+        }
+        XCTAssertNotNil(session.allocationNotice)
+        guard case .planReview(let checked, _) = session.phase else {
+          return XCTFail("Expected the checked plan")
+        }
+        XCTAssertEqual(checked.auroraBytes, initial.auroraBytes)
+        XCTAssertEqual(displayed, expected)
+      }
+
       func testOnePageSpaceScreenHasNoConfirmationCheckboxesInEitherFlavour() async {
         for scenario: InstallerSimulationScenario in [.success, .freeSpace, .tightDisk] {
           let session = InstallerSession(
