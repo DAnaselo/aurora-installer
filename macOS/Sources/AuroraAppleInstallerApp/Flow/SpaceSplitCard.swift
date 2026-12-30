@@ -25,6 +25,8 @@ struct SpaceSplitCard: View {
   @State private var showsSizePrompt = false
 
   private nonisolated static let gigabyte: Double = 1_000_000_000
+  /// Suggested minimum allocation when the person plans to install games.
+  nonisolated static let gamesRecommendedBytes: UInt64 = 100_000_000_000
 
   private var shownBytes: UInt64 { draggedBytes ?? pendingAllocationBytes ?? plan.auroraBytes }
   private var macOSBytes: UInt64 { plan.macOSBytes(for: shownBytes) }
@@ -69,6 +71,13 @@ struct SpaceSplitCard: View {
             .foregroundStyle(flavour.palette.secondaryText.color)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier("plan-fixed-extent")
+        }
+        if let guidance = Self.sizingGuidance(for: plan, targetName: targetName) {
+          Text(guidance)
+            .font(InstallerTheme.caption)
+            .foregroundStyle(flavour.palette.secondaryText.color)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("plan-sizing-guidance")
         }
         ForEach(plan.spaceCautions(for: shownBytes), id: \.self) { caution in
           CautionCallout(text: caution)
@@ -258,6 +267,26 @@ struct SpaceSplitCard: View {
     return
       "\(targetName) uses all \(PlainLanguage.bytes(shownBytes)) of this free space. "
       + "macOS stays \(PlainLanguage.bytes(macOSBytes)) and isn’t changed."
+  }
+
+  /// Permanent sizing guidance shown under the bar so people know before
+  /// installing that Linux cannot be grown into space freed from macOS later,
+  /// and how much space to leave for games.
+  nonisolated static func sizingGuidance(
+    for plan: PlanDisplay, targetName: String
+  ) -> String? {
+    guard plan.allocationSource != .freeExtent else { return nil }
+    guard plan.isResizable else {
+      return "You can’t make \(targetName) bigger later without reinstalling."
+    }
+    if plan.maximumBytes >= Self.gamesRecommendedBytes {
+      return
+        "You can’t make \(targetName) bigger later without reinstalling. "
+        + "Choose at least 100 GB if you want room for games."
+    }
+    return
+      "You can’t make \(targetName) bigger later without reinstalling. "
+      + "Games can take 100 GB or more, so give \(targetName) as much room as you can spare."
   }
 
   // MARK: Changes

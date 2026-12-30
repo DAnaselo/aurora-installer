@@ -166,6 +166,83 @@
           macOSBytes: 256_000_000_000))
     }
 
+    func testSizingGuidanceExplainsFinalSizeAndGamesRecommendation() {
+      let roomy = Self.makePlan(
+        source: .macOSResize, diskTotalBytes: 994_662_584_320,
+        auroraBytes: 137_438_953_472, isResizable: true,
+        minimumBytes: 32_000_000_000, maximumBytes: 500_000_000_000)
+      XCTAssertEqual(
+        SpaceSplitCard.sizingGuidance(for: roomy, targetName: "Fedora Remix"),
+        "You can’t make Fedora Remix bigger later without reinstalling. "
+          + "Choose at least 100 GB if you want room for games.")
+
+      let exactGamesThreshold = Self.makePlan(
+        source: .otherContainerResize, diskTotalBytes: 512_000_000_000,
+        auroraBytes: 64_000_000_000, isResizable: true,
+        minimumBytes: 32_000_000_000, maximumBytes: 100_000_000_000,
+        fixedMacOSBytes: 256_000_000_000, baselineMacOSBytes: 256_000_000_000,
+        otherAllocatedBytes: 192_000_000_000)
+      XCTAssertEqual(
+        SpaceSplitCard.sizingGuidance(for: exactGamesThreshold, targetName: "Debian"),
+        "You can’t make Debian bigger later without reinstalling. "
+          + "Choose at least 100 GB if you want room for games.")
+
+      let tightResizable = Self.makePlan(
+        source: .macOSResize, diskTotalBytes: 245_000_000_000,
+        auroraBytes: 40_000_000_000, isResizable: true,
+        minimumBytes: 32_000_000_000, maximumBytes: 85_000_000_000)
+      XCTAssertEqual(
+        SpaceSplitCard.sizingGuidance(for: tightResizable, targetName: "Arch"),
+        "You can’t make Arch bigger later without reinstalling. "
+          + "Games can take 100 GB or more, so give Arch as much room as you can spare.")
+
+      let tightFixedResize = Self.makePlan(
+        source: .macOSResize, diskTotalBytes: 245_000_000_000,
+        auroraBytes: 40_000_000_000, isResizable: true,
+        minimumBytes: 40_000_000_000, maximumBytes: 40_000_000_000)
+      XCTAssertEqual(
+        SpaceSplitCard.sizingGuidance(for: tightFixedResize, targetName: "Omarchy"),
+        "You can’t make Omarchy bigger later without reinstalling.")
+
+      let freeExtent = Self.makePlan(
+        source: .freeExtent, diskTotalBytes: 512_000_000_000,
+        auroraBytes: 192_000_000_000, isResizable: false,
+        minimumBytes: 192_000_000_000, maximumBytes: 192_000_000_000,
+        fixedMacOSBytes: 256_000_000_000, baselineMacOSBytes: 256_000_000_000,
+        otherAllocatedBytes: 64_000_000_000)
+      XCTAssertNil(SpaceSplitCard.sizingGuidance(for: freeExtent, targetName: "Fedora Remix"))
+    }
+
+    func testSpaceCardShowsSizingGuidanceTextInViewHierarchy() {
+      let plan = Self.makePlan()
+      let view = InstallerPage(
+        header: InstallerPageHeader(device: .simulation, channel: .testing),
+        step: .space, title: "How much space for Fedora Remix?"
+      ) {
+        SpaceSplitCard(plan: plan, targetName: "Fedora Remix", onSizeChosen: { _ in })
+      } actions: {
+        Button("Back", action: {}).auroraSecondaryButton()
+        Button("Continue", action: {}).auroraPrimaryButton()
+      }
+      .environment(\.installerFlavour, .aurora)
+      .frame(width: 840, height: 680)
+
+      let (window, host) = Self.hostedWindow(view)
+      defer {
+        window.contentView = nil
+        window.close()
+      }
+      func findIdentifier(_ identifier: String, in element: AnyObject) -> AnyObject? {
+        if element.accessibilityIdentifier?() == identifier { return element }
+        for child in element.accessibilityChildren?() ?? [] {
+          if let found = findIdentifier(identifier, in: child as AnyObject) { return found }
+        }
+        return nil
+      }
+      let guidanceNode = findIdentifier("plan-sizing-guidance", in: host)
+      XCTAssertNotNil(guidanceNode, "Expected sizing guidance note in the Space card")
+    }
+
     // SwiftUI can expose a checkbox as an accessibility element without
     // putting an NSButton in the hosting view's subviews.
     private static func countCheckboxes(in element: AnyObject) -> Int {
