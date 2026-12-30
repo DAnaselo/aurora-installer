@@ -280,9 +280,8 @@
     }
 
     /// Whether the current prefetch state allows starting `plan`. Fresh
-    /// installs in environments that support parallel helper-side downloads
-    /// can start while the OS image is still downloading so disk preparation
-    /// and firmware staging overlap the download.
+    /// installs can hand an unfinished download to a supporting helper.
+    /// The helper verifies the image before changing the disk.
     public func canStartWithCurrentPrefetch(for plan: PlanDisplay) -> Bool {
       if prefetchState == .verified {
         return true
@@ -1535,8 +1534,8 @@
         beginInstallingIfNeeded()
         // Recovery retry revalidates the original helper-owned package. A
         // reopened app has no download to wait for and must not start one.
-        // Fresh installs with parallel helper download hand off any verified
-        // parts so disk preparation overlaps the remaining download.
+        // Fresh installs hand off verified parts so the helper can complete
+        // the download while preparing firmware.
         let defersPayloadToHelper =
           context.kind == .install
           && plan.map({ canStartWithCurrentPrefetch(for: $0) && prefetchState != .verified })
