@@ -1076,6 +1076,124 @@ final class VerifiedArtifactStagerTests: XCTestCase {
       200)
   }
 
+  func testCachedDigestChecksCancellationBetweenReads() async throws {
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: file) }
+    try Data([1, 2]).write(to: file)
+    let task = Task {
+      var reads = 0
+      defer { XCTAssertEqual(reads, 1) }
+      return try VerifiedArtifactStager.digest(of: file, expectedSizeBytes: 2) { fd, buffer, _ in
+        reads += 1
+        let count = Darwin.read(fd, buffer, 1)
+        withUnsafeCurrentTask { $0?.cancel() }
+        return count
+      }
+    }
+    await assertThrows(try await task.value) { XCTAssertTrue($0 is CancellationError) }
+  }
+
+  func testCachedDigestRejectsWrongSizeBeforeReadingAndChecksStreamedLength() throws {
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: file) }
+    try Data([1, 2]).write(to: file)
+    XCTAssertThrowsError(
+      try VerifiedArtifactStager.digest(of: file, expectedSizeBytes: 1) { _, _, _ in
+        XCTFail("A known size mismatch should not read the file")
+        return 0
+      }
+    ) { XCTAssertEqual($0 as? ArtifactStageError, .sizeMismatch(expected: 1, actual: 2)) }
+
+    for changedSize: UInt64 in [1, 3] {
+      try Data([1, 2]).write(to: file)
+      let writer = try FileHandle(forWritingTo: file)
+      defer { try? writer.close() }
+      XCTAssertThrowsError(
+        try VerifiedArtifactStager.digest(of: file, expectedSizeBytes: 2) { fd, buffer, limit in
+          XCTAssertEqual(ftruncate(writer.fileDescriptor, off_t(changedSize)), 0)
+          return Darwin.read(fd, buffer, limit)
+        }
+      ) {
+        XCTAssertEqual($0 as? ArtifactStageError, .sizeMismatch(expected: 2, actual: changedSize))
+      }
+    }
+  }
+
+  func testCancelledVerificationDoesNotReuseCachedPayloadOrRemoveParts() async throws {
+    let data = Data("cached payload".utf8)
+    let fixture = try partsFixture(data: data)
+    let directory = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let file = directory.appendingPathComponent(fixture.artifact.fileName)
+    let part = directory.appendingPathComponent(fixture.artifact.parts[0].fileName)
+    try data.write(to: file)
+    try fixture.chunks[0].write(to: part)
+    let stager = VerifiedArtifactStager(downloader: RoutedFixtureDownloader(responses: [:]))
+    let task = Task {
+      withUnsafeCurrentTask { $0?.cancel() }
+      XCTAssertFalse(stager.matches(fixture.artifact, at: file))
+      return try await stager.stage(fixture.artifact, in: directory)
+    }
+    await assertThrows(try await task.value) { XCTAssertTrue($0 is CancellationError) }
+    XCTAssertEqual(try Data(contentsOf: file), data)
+    XCTAssertEqual(try Data(contentsOf: part), fixture.chunks[0])
+    XCTAssertTrue(stager.matches(fixture.artifact, at: file))
+  }
+
+  func testCancellationBetweenCachedPartsStopsVerificationWithoutConflict() async throws {
+    let fixture = try partsFixture(data: Data("cached payload".utf8))
+    let directory = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    for (part, bytes) in zip(fixture.artifact.parts, fixture.chunks) {
+      try bytes.write(to: directory.appendingPathComponent(part.fileName))
+    }
+    let recorder = ProgressRecorder()
+    let downloader = RoutedFixtureDownloader(responses: fixture.responses)
+    let stager = VerifiedArtifactStager(downloader: downloader)
+    let task = Task {
+      try await stager.stage(fixture.artifact, in: directory) { event in
+        recorder.handler(event)
+        withUnsafeCurrentTask { $0?.cancel() }
+      }
+    }
+    await assertThrows(try await task.value) { XCTAssertTrue($0 is CancellationError) }
+    XCTAssertEqual(recorder.events.map(\.partIndex), [0])
+    let requests = await downloader.requestedURLs
+    XCTAssertTrue(requests.isEmpty)
+    XCTAssertEqual(
+      try FileManager.default.contentsOfDirectory(atPath: directory.path).sorted(),
+      fixture.artifact.parts.map(\.fileName).sorted())
+  }
+
+  func testCancelledVerificationOfPromotedPayloadPreservesStaging() async throws {
+    let data = Data("promoted payload".utf8)
+    let artifact = try descriptor(data: data)
+    let directory = temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let staging = directory.appendingPathComponent(
+      ImportedEngineHandoffPackage.deferredPayloadStagingDirectoryName)
+    try FileManager.default.createDirectory(
+      at: staging, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    let file = directory.appendingPathComponent(artifact.fileName)
+    try data.write(to: file)
+    try FileManager.default.setAttributes([.posixPermissions: 0o400], ofItemAtPath: file.path)
+    let package = ImportedEngineHandoffPackage(
+      packageURL: directory, manifestURL: directory, requestURL: directory, identityURL: directory,
+      metadataURL: directory, payloadURL: file, deferredPayload: artifact, bindingDigest: "",
+      planDigest: "", deviceIdentifier: "", storeIdentifier: "")
+    let stager = NativeDeferredPayloadStager()
+    let task = Task {
+      withUnsafeCurrentTask { $0?.cancel() }
+      try await stager.stage(artifact, in: package, owner: geteuid(), onProgress: nil)
+    }
+    await assertThrows(try await task.value) { XCTAssertTrue($0 is CancellationError) }
+    XCTAssertTrue(FileManager.default.fileExists(atPath: staging.path))
+    try await stager.stage(artifact, in: package, owner: geteuid(), onProgress: nil)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: staging.path))
+  }
+
   func testMatchesHashesTheOnDiskFile() throws {
     let data = Data("pinned installer payload".utf8)
     let artifact = try descriptor(data: data)
