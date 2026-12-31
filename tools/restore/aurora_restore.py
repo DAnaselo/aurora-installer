@@ -1568,8 +1568,18 @@ def cancel_request(a):
             return 0  # plain cancel still works, without suggesting --regrow
     elif problem:
         raise Refusal(problem)
-    disk = a.disk or wd.disk_of(chosen["esp"])
-    gpt = wd.read_gpt(disk)
+    try:
+        disk = a.disk or wd.disk_of(chosen["esp"])
+        gpt = wd.read_gpt(disk)
+    except (Refusal, OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        if a.regrow:
+            if isinstance(e, Refusal):
+                raise
+            raise Refusal(f"Couldn't inspect the disk for --regrow: {e}. Nothing was changed.") from e
+        # Plain cancel already withdrew the request (or described the dry
+        # run). Failure of the optional grow hint does not undo that result.
+        print("Could not check free space after the root partition; no partition sizes were changed.")
+        return 0
     try:
         crypt = root_crypt(a.root)
         rp, free = regrow_plan(gpt, a.root, crypt=crypt)
