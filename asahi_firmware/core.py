@@ -41,11 +41,11 @@ class FWPackage(object):
     # close()) leaves the previous package as it was.
     #
     # close() renames the files one at a time, manifest.txt last. When a
-    # rename fails, the files already renamed are put back from the copies
-    # kept of the previous ones, so the directory holds the old package or
-    # the new one, not a mix. A crash or power loss during close() can leave
-    # a mix, or a missing file on filesystems where the backup is renamed
-    # aside. A new manifest is installed only after the package files.
+    # rename or directory sync fails, the files already renamed are put
+    # back from the copies kept of the previous ones. A second filesystem
+    # error, crash or power loss during close() can leave a mix, or a
+    # missing file on filesystems where the backup is renamed aside.
+    # A new manifest is installed only after the package files.
     #
     # The directory is locked (flock) from the start to the end of the
     # package: a second run on the same directory fails with FWPackageBusy
@@ -161,12 +161,18 @@ class FWPackage(object):
             self._fsync(tmp)
         order = sorted(self._staged, key=lambda f: f == self.manifest_path)
         done = []
+        dirs = set()
         try:
             for final in order:
                 old = self._backup(final)
                 done.append((final, old))
+                dirs.add(os.path.dirname(final) or ".")
                 os.replace(self._staged[final], final)
                 del self._staged[final]
+            # Keep the previous copies until the directory changes are
+            # durable, not just until the final rename succeeds.
+            for d in sorted(dirs):
+                self._fsync(d, directory=True)
         except BaseException:
             for final, old in reversed(done):
                 try:
@@ -182,9 +188,14 @@ class FWPackage(object):
                         os.replace(old, final)
                 except OSError:
                     pass
+            # The original failure must still be reported if syncing the
+            # restored names fails too. This remains best-effort rollback.
+            for d in sorted(dirs):
+                try:
+                    self._fsync(d, directory=True)
+                except OSError:
+                    pass
             raise
-        for d in sorted(set(os.path.dirname(f) or "." for f, _ in done)):
-            self._fsync(d, directory=True)
         for _, old in done:
             if old is not None:
                 try:
