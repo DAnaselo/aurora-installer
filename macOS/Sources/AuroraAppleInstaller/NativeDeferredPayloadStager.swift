@@ -190,6 +190,7 @@
     private func verifyPromotedPayload(
       _ artifact: PinnedInstallerArtifact, at url: URL, owner: uid_t
     ) throws {
+      try Task.checkCancellation()
       let fd = Darwin.open(url.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
       guard fd >= 0 else {
         throw ArtifactStageError.destinationConflict(artifact.fileName)
@@ -208,13 +209,16 @@
       let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
       var hasher = SHA256()
       var total: UInt64 = 0
-      while let chunk = try handle.read(upToCount: 4 * 1_048_576), !chunk.isEmpty {
+      while true {
+        try Task.checkCancellation()
+        guard let chunk = try handle.read(upToCount: 4 * 1_048_576), !chunk.isEmpty else { break }
         total += UInt64(chunk.count)
         guard total <= artifact.expectedSizeBytes else {
           throw ArtifactStageError.destinationConflict(artifact.fileName)
         }
         hasher.update(data: chunk)
       }
+      try Task.checkCancellation()
       guard total == artifact.expectedSizeBytes,
         SHA256Digest.prefixedHex(hasher.finalize()) == artifact.expectedDigest
       else {
