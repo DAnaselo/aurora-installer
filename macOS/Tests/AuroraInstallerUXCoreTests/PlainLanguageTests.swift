@@ -8,18 +8,23 @@
   final class PlainLanguageTests: XCTestCase {
     func testEraseLinuxIsAvailableFromTheFirstPage() {
       func available(
-        choosing: Bool, review: Bool = false, sheet: Bool = false, session: Bool? = nil
+        choosing: Bool, checked: Bool = true, review: Bool = false, removal: Bool = false,
+        session: Bool? = nil
       ) -> Bool {
         PlainLanguage.eraseLinuxAvailable(
-          choosingSystem: choosing, removalNeedsReview: review, showsRemoval: sheet,
-          sessionCanChangeChannel: session)
+          choosingSystem: choosing, pendingInstallationChecked: checked, removalNeedsReview: review,
+          removalOpen: removal, sessionCanChangeChannel: session)
       }
       XCTAssertTrue(available(choosing: true))
       XCTAssertTrue(available(choosing: false, session: true))
       XCTAssertFalse(available(choosing: false, session: false), "an installation is running")
       XCTAssertFalse(available(choosing: false), "the page is still being checked")
       XCTAssertFalse(available(choosing: true, review: true))
-      XCTAssertFalse(available(choosing: true, sheet: true))
+      XCTAssertFalse(available(choosing: true, removal: true))
+      XCTAssertFalse(
+        available(choosing: true, checked: false), "an earlier installation may be unfinished")
+      XCTAssertFalse(available(choosing: true, session: false), "an installation is still running")
+      XCTAssertTrue(available(choosing: false, checked: false, session: true))
     }
 
     func testAMessageShowsOneSentencePerLineAndKeepsEveryWord() {

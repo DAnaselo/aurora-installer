@@ -662,12 +662,17 @@
 
     /// Whether Erase Linux… can be chosen: on the first page too, where there
     /// is no session yet, so nobody has to pick a system to install in order
-    /// to remove one. Never while an installation or another removal runs.
+    /// to remove one. Never before the first page knows whether an earlier
+    /// installation is unfinished, and never while an installation or another
+    /// removal runs.
     public static func eraseLinuxAvailable(
-      choosingSystem: Bool, removalNeedsReview: Bool, showsRemoval: Bool,
-      sessionCanChangeChannel: Bool?
+      choosingSystem: Bool, pendingInstallationChecked: Bool, removalNeedsReview: Bool,
+      removalOpen: Bool, sessionCanChangeChannel: Bool?
     ) -> Bool {
-      !removalNeedsReview && !showsRemoval && (choosingSystem || sessionCanChangeChannel == true)
+      guard !removalNeedsReview, !removalOpen else { return false }
+      return choosingSystem
+        ? pendingInstallationChecked && sessionCanChangeChannel != false
+        : sessionCanChangeChannel == true
     }
 
     /// Plain-English explanation shown at the top of the Release channel menu
