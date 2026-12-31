@@ -43,9 +43,11 @@ final class VerifiedArtifactStagerTests: XCTestCase {
     defer { try? FileManager.default.removeItem(at: directory) }
     let artifact = try descriptor(data: data)
 
-    let result = try await VerifiedArtifactStager(
-      downloader: downloader
-    ).stage(artifact, in: directory)
+    let stager = VerifiedArtifactStager { slot in
+      XCTAssertEqual(slot, 0)
+      return downloader
+    }
+    let result = try await stager.stage(artifact, in: directory)
 
     XCTAssertEqual(try Data(contentsOf: result.fileURL), data)
     XCTAssertFalse(result.reusedExistingFile)
@@ -612,6 +614,74 @@ final class VerifiedArtifactStagerTests: XCTestCase {
     }
     let requests = await downloader.requestedURLs
     XCTAssertEqual(requests.filter { $0 == part.sourceURL }.count, 1)
+  }
+
+  func testPartSlotsHaveDistinctReusableSessions() {
+    let slots = 0..<VerifiedArtifactStager.partsInFlight
+    let sessions = slots.map { ProgressReportingArtifactDownloader(slot: $0).sharedSession }
+    XCTAssertEqual(Set(sessions.map(ObjectIdentifier.init)).count, slots.count)
+    for slot in slots {
+      XCTAssertIdentical(
+        ProgressReportingArtifactDownloader(slot: slot).sharedSession, sessions[slot])
+    }
+    XCTAssertIdentical(ProgressReportingArtifactDownloader().sharedSession, sessions[0])
+  }
+
+  func testCachedPartIsSkippedAndTheFirstSlotToFinishIsReused() async throws {
+    let data = Data("five payload parts with the second already cached".utf8)
+    let fixture = try partsFixture(data: data, count: 5)
+    let urls = fixture.artifact.parts.map(\.sourceURL)
+    let directory = temporaryDirectory()
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try fixture.chunks[1].write(
+      to: directory.appendingPathComponent(fixture.artifact.parts[1].fileName))
+
+    // Hold slots 0 and 2 until the last part starts. Slot 1 has to retry
+    // its short response, then pick up the remaining part.
+    let middle = RoutedFixtureDownloader(
+      responses: fixture.responses, firstResponses: [urls[2]: fixture.chunks[2].dropLast()])
+    let slots = [0, 1, 2].map { index in
+      if index == 1 { return middle }
+      return RoutedFixtureDownloader(responses: fixture.responses) { _ in
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(5)
+        while await !middle.requestedURLs.contains(urls[4]) {
+          guard clock.now < deadline else { throw URLError(.timedOut) }
+          try await Task.sleep(for: .milliseconds(10))
+        }
+      }
+    }
+    let stager = VerifiedArtifactStager(downloaderForSlot: { slots[$0] })
+    let result = try await stager.stage(fixture.artifact, in: directory)
+    XCTAssertEqual(try Data(contentsOf: result.fileURL), data)
+    let expected = [[urls[0]], [urls[2], urls[2], urls[4]], [urls[3]]]
+    for (slot, requests) in zip(slots, expected) {
+      let actual = await slot.requestedURLs
+      XCTAssertEqual(actual, requests)
+    }
+  }
+
+  func testSharedRouterDeliversConcurrentSessionsToTheirOwners() async throws {
+    let first = Data(repeating: 0x17, count: 256 * 1024)
+    let second = Data(repeating: 0x31, count: 256 * 1024)
+    let a = try ResumingHTTPServer(image: first, dropAfter: first.count)
+    let b = try ResumingHTTPServer(image: second, dropAfter: second.count)
+    defer {
+      a.stop()
+      b.stop()
+    }
+    let firstURL = try await a.start()
+    let secondURL = try await b.start()
+    async let left = ProgressReportingArtifactDownloader(slot: 0).download(from: firstURL)
+    async let right = ProgressReportingArtifactDownloader(slot: 1).download(from: secondURL)
+    let (firstFile, secondFile) = try await (left, right)
+    defer {
+      try? FileManager.default.removeItem(at: firstFile)
+      try? FileManager.default.removeItem(at: secondFile)
+    }
+    XCTAssertEqual(try Data(contentsOf: firstFile), first)
+    XCTAssertEqual(try Data(contentsOf: secondFile), second)
   }
 
   func testPartsDownloadSeveralAtATime() async throws {
