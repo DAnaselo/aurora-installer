@@ -6,6 +6,22 @@
   @testable import AuroraInstallerUXCore
 
   final class PlainLanguageTests: XCTestCase {
+    func testEraseLinuxIsAvailableFromTheFirstPage() {
+      func available(
+        choosing: Bool, review: Bool = false, sheet: Bool = false, session: Bool? = nil
+      ) -> Bool {
+        PlainLanguage.eraseLinuxAvailable(
+          choosingSystem: choosing, removalNeedsReview: review, showsRemoval: sheet,
+          sessionCanChangeChannel: session)
+      }
+      XCTAssertTrue(available(choosing: true))
+      XCTAssertTrue(available(choosing: false, session: true))
+      XCTAssertFalse(available(choosing: false, session: false), "an installation is running")
+      XCTAssertFalse(available(choosing: false), "the page is still being checked")
+      XCTAssertFalse(available(choosing: true, review: true))
+      XCTAssertFalse(available(choosing: true, sheet: true))
+    }
+
     func testAMessageShowsOneSentencePerLineAndKeepsEveryWord() {
       let detail =
         "macOS stub 27.2 is not one this Mac’s policy knows. Choose one of: macOS 13.5 (22G74). The disk wasn’t changed."

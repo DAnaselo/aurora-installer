@@ -448,9 +448,7 @@ struct AuroraAppleInstallerApp: App {
   /// The removal sheet, from Developer setup's tools, when the Installation
   /// menu's Erase Linux… could open it too.
   private var developerErase: (() -> Void)? {
-    guard !removalNeedsReview, !showsRemoval, liveSession?.canChangeChannel == true else {
-      return nil
-    }
+    guard canEraseLinux else { return nil }
     return {
       removalTarget = nil
       showsRemoval = true
@@ -716,7 +714,7 @@ struct AuroraAppleInstallerApp: App {
           removalTarget = nil
           showsRemoval = true
         }
-        .disabled(removalNeedsReview || showsRemoval || liveSession?.canChangeChannel != true)
+        .disabled(!canEraseLinux)
         Divider()
         Toggle(PlainLanguage.developerModeMenuItem, isOn: developerModeBinding)
           .keyboardShortcut("d", modifiers: .command)
@@ -862,6 +860,12 @@ struct AuroraAppleInstallerApp: App {
       recoveryActive: liveSession?.recoveryAccount != nil,
       editingOrPromptActive: liveSession?.isEditingSize == true
         || liveSession?.credentialSheet.context != nil)
+  }
+
+  private var canEraseLinux: Bool {
+    PlainLanguage.eraseLinuxAvailable(
+      choosingSystem: choosingSystem, removalNeedsReview: removalNeedsReview,
+      showsRemoval: showsRemoval, sessionCanChangeChannel: liveSession?.canChangeChannel)
   }
 
   /// Developer mode can be turned on or off while the user is choosing a
