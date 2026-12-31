@@ -30,6 +30,8 @@ struct AuroraRemovalSheet: View {
   /// The person switched the helper off; the account first turns it back on.
   @State private var reenablingHelper = false
   @State private var showsApproval = false
+  /// The review asks for the charger, as Ready to install does. Never blocks.
+  @State private var onBattery = false
   @State private var reviewHeight: CGFloat = 1
   @State private var footerHeight: CGFloat = 0
   @State private var measuredHeightCap: CGFloat?
@@ -122,6 +124,10 @@ struct AuroraRemovalSheet: View {
     }
     .interactiveDismissDisabled(busy)
     .task { if !preloaded { await prepare() } }
+    .task {
+      guard !preloaded, !isSimulation else { return }
+      for await source in MacPowerSourceMonitor.updates() { onBattery = source == .battery }
+    }
     .onDisappear { password = "" }
     .onChange(of: busy) { _, value in onBusyChanged(value) }
     .onChange(of: simulationScenario) { _, value in
@@ -182,6 +188,9 @@ struct AuroraRemovalSheet: View {
 
   private var footer: some View {
     VStack(alignment: .leading, spacing: Space.l) {
+      if onBattery, ticket != nil, !submitted {
+        CautionCallout(text: PlainLanguage.onBattery, systemImage: "powerplug")
+      }
       if needsAccountFirst && ticket == nil && !isSimulation {
         accountFields
       }
