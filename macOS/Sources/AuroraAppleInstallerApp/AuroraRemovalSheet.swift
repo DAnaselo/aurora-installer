@@ -67,7 +67,7 @@ struct AuroraRemovalSheet: View {
   #if DEBUG || AURORA_PLAYGROUND
     init(
       previewScenario: RemovalPreviewScenario, heightCap: CGFloat?,
-      showsAccountFields: Bool = false, showsApproval: Bool = false,
+      showsAccountFields: Bool = false, showsApproval: Bool = false, onBattery: Bool = false,
       onControlFrame: ((String, CGRect) -> Void)? = nil
     ) {
       self.init(
@@ -81,7 +81,7 @@ struct AuroraRemovalSheet: View {
       preloaded = true
       self.onControlFrame = onControlFrame
       _showsApproval = State(initialValue: showsApproval)
-
+      _onBattery = State(initialValue: onBattery)
     }
   #endif
 
@@ -152,6 +152,11 @@ struct AuroraRemovalSheet: View {
       Text(ticket != nil && !submitted && !showsApproval ? reviewSummary : message)
         .font(InstallerTheme.body).fixedSize(horizontal: false, vertical: true)
         .accessibilityIdentifier("removal-message")
+      // In the part that scrolls, so it never pushes the buttons off a low window.
+      if onBattery, ticket != nil, !submitted {
+        CautionCallout(text: PlainLanguage.onBattery, systemImage: "powerplug")
+          .reportsFrame("removal-on-battery", to: onControlFrame)
+      }
       if let ticket, !submitted, !showsApproval {
         VStack(spacing: Space.s) {
           if ticket.kind == .eraseToFreeSpace {
@@ -188,9 +193,6 @@ struct AuroraRemovalSheet: View {
 
   private var footer: some View {
     VStack(alignment: .leading, spacing: Space.l) {
-      if onBattery, ticket != nil, !submitted {
-        CautionCallout(text: PlainLanguage.onBattery, systemImage: "powerplug")
-      }
       if needsAccountFirst && ticket == nil && !isSimulation {
         accountFields
       }
