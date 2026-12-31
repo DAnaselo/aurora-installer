@@ -71,6 +71,12 @@
           parentFrame: tinyScreen, titleBarHeight: 28, visibleFrame: tinyScreen), 300)
     }
 
+    @MainActor func testOnlyRemovingAnInstallationSaysLinux() {
+      XCTAssertEqual(AuroraRemovalSheet.removeAction(for: .installation), "Erase Linux")
+      XCTAssertEqual(AuroraRemovalSheet.removeAction(for: .freeSpace), "Return Space")
+      XCTAssertEqual(AuroraRemovalSheet.removeAction(for: .eraseToFreeSpace), "Erase")
+    }
+
     func testBodyTakesItsContentHeightUntilTheFooterReachesTheCap() {
       XCTAssertEqual(RemovalSheetLayout.bodyHeight(content: 300, footer: 200, cap: 756), 300)
       XCTAssertEqual(RemovalSheetLayout.bodyHeight(content: 900, footer: 200, cap: 756), 556)

@@ -275,7 +275,7 @@ struct AuroraRemovalSheet: View {
             phrase = ""
             password = ""
           }.auroraSecondaryButton(size: .large).disabled(busy)
-          Button(ticket.kind == .freeSpace ? "Return Space" : "Erase Linux", role: .destructive) {
+          Button(Self.removeAction(for: ticket.kind), role: .destructive) {
             Task { await remove() }
           }
           .auroraDangerButton(size: .large)
@@ -290,6 +290,16 @@ struct AuroraRemovalSheet: View {
     .padding(.horizontal, Space.xl)
     .padding(.top, Space.l)
     .padding(.bottom, Space.xl)
+  }
+
+  /// Erase can also be for another macOS or a data partition, so only the
+  /// removal of a Linux installation says Linux.
+  static func removeAction(for kind: AuroraRemovalKind) -> String {
+    switch kind {
+    case .installation: "Erase Linux"
+    case .freeSpace: "Return Space"
+    case .eraseToFreeSpace: "Erase"
+    }
   }
 
   private var continueTitle: String {
