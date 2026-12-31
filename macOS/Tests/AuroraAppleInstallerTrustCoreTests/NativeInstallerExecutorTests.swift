@@ -9,7 +9,7 @@
     private struct FixtureNativeHandoff: NativeRecoveryHandoffExecuting {
       func execute(
         package: ImportedEngineHandoffPackage, journal: URL,
-        authorization: MachineOwnerAuthorization, requirement: String, fullReadback: Bool
+        authorization: MachineOwnerAuthorization, requirement: String
       ) async throws -> Data {
         try Data(
           contentsOf: package.packageURL.deletingLastPathComponent()

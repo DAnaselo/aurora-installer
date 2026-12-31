@@ -285,7 +285,7 @@
       if operation == .retryRecoveryAuthorization {
         return try await finalizeNativeHandoff(
           package, journal: journal, authorization: authorization,
-          requirement: recovery.requirement, fullReadback: true)
+          requirement: recovery.requirement)
       }
       do {
         guard let restoreImageRequirement, let restoreImage = package.restoreImageURL else {
@@ -337,8 +337,6 @@
           error, reason: reason, operation: operation, journal: journal,
           package: package, password: authorization.password, summary: summary)
       }
-      let hadDiskWrites = !journalProvesNoMutation(
-        journal, identity: RecoveryRetryIdentity(package: package))
       var preparedPeripherals: PreparedNativePeripheralInputs?
       var peripheralStage = false
       do {
@@ -620,19 +618,19 @@
         }
         return try await finalizeNativeHandoff(
           package, journal: journal, authorization: authorization,
-          requirement: recovery.requirement, fullReadback: hadDiskWrites)
+          requirement: recovery.requirement)
       }
     }
 
     private func finalizeNativeHandoff(
       _ package: ImportedEngineHandoffPackage, journal: URL,
-      authorization: MachineOwnerAuthorization, requirement: String, fullReadback: Bool
+      authorization: MachineOwnerAuthorization, requirement: String
     ) async throws -> Data {
       do {
         return try await InstallerPerformance.measuring("recovery_handoff") {
           try await nativeHandoff.execute(
             package: package, journal: journal,
-            authorization: authorization, requirement: requirement, fullReadback: fullReadback)
+            authorization: authorization, requirement: requirement)
         }
       } catch let error as NativeInstallerExecutionError {
         throw error
