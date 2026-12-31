@@ -10,7 +10,7 @@
     /// space for. Throws `MacOSFreeSpaceShortfall` with the stage's needs.
     func requireStagingSpace(journal: URL) throws
     /// Same pre-disk-change check plus additional headroom required on the
-    /// staging volume (for example, a deferred payload downloading in parallel).
+    /// staging volume (for example, assembling a deferred payload).
     func requireStagingSpace(journal: URL, additionalBytes: UInt64) throws
     /// Refuses, before the first disk change, a stub too small for the padded
     /// Stage 1 Recovery enrolls there.

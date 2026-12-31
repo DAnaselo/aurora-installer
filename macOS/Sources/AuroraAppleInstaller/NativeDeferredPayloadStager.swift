@@ -4,7 +4,7 @@
   import Foundation
 
   /// Stages a deferred OS payload inside the root-owned imported handoff
-  /// directory while disk preparation and firmware staging run in parallel.
+  /// directory before any target disk changes.
   protocol NativeDeferredPayloadStaging: Sendable {
     func stage(
       _ artifact: PinnedInstallerArtifact,
@@ -100,25 +100,21 @@
       }
     }
 
-    /// Bytes already present in the package for this deferred payload (the
-    /// promoted file if finished, otherwise verified parts/resume data in
-    /// `payload-staging/`).
-    static func stagedBytesOnDisk(in package: ImportedEngineHandoffPackage) -> UInt64 {
-      if let attrs = try? FileManager.default.attributesOfItem(atPath: package.payloadURL.path),
-        attrs[.type] as? FileAttributeType == .typeRegular,
-        let size = (attrs[.size] as? NSNumber)?.uint64Value
-      {
-        return size
-      }
+    static func additionalBytes(
+      for artifact: PinnedInstallerArtifact, in package: ImportedEngineHandoffPackage
+    ) -> UInt64 {
+      // stage verifies an existing destination or fails without downloading.
+      if FileManager.default.fileExists(atPath: package.payloadURL.path) { return 0 }
       let stagingDirectory = package.packageURL.appendingPathComponent(
         ImportedEngineHandoffPackage.deferredPayloadStagingDirectoryName,
         isDirectory: true
       )
-      return PayloadPrefetchOrchestrator.regularFileBytes(in: stagingDirectory)
+      return VerifiedArtifactStager.requiredFreeBytes(
+        forPayloadSize: artifact.expectedSizeBytes,
+        alreadyOnDisk: PayloadPrefetchOrchestrator.savedPartBytes(
+          for: artifact, in: stagingDirectory))
     }
 
-    /// Plain-language status detail while waiting for the parallel payload
-    /// download to finish after disk preparation completes.
     static func statusDetail(for progress: ArtifactStagingProgress) -> String {
       switch progress.phase {
       case .downloading:
